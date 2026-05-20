@@ -3,15 +3,10 @@ Description=Rhea Local Assistant
 After=network.target
 
 [Service]
-User=vardhin
-WorkingDirectory=/home/vardhin/rhea
+WorkingDirectory=/
 
-# Wayland/X11 environment for the CLI process.
-Environment=XDG_RUNTIME_DIR=/run/user/1000
-Environment=WAYLAND_DISPLAY=wayland-0
-Environment=DISPLAY=:0
-
-ExecStart=/usr/bin/bash -lc "set -e; /home/vardhin/llama.cpp/build/bin/llama-server -fa on -ctk q4_0 -ctv q4_0 -t 8 -c 8156 --chat-template-kwargs '{\"enable_thinking\":false}' & llama_pid=$$!; trap 'kill $$llama_pid 2>/dev/null || true; wait $$llama_pid 2>/dev/null || true' EXIT INT TERM; /usr/bin/uv run main.py"
+# This combined unit starts processes under their original service users.
+ExecStart=/usr/local/bin/rhea-service
 Restart=always
 RestartSec=5
 KillMode=control-group
