@@ -34,3 +34,11 @@ Rhea never touches credentials, never calls private APIs, and never proxies, sha
 
 ## Agent instructions
 `bin/agent-instructions.md` is the single source of truth. `rhea setup` writes it, between `rhea:begin`/`rhea:end` markers, into `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md`. Claude Code also gets a SessionStart hook (`rhea mem hook-context`) that injects the project briefing. Re-run `rhea setup` after editing the instructions.
+
+## Firefox new tab and starting at login
+```
+rhea service enable                                       # systemd user service: Rhea starts at login
+sudo ~/Documents/git/rhea/bin/firefox/install-newtab.sh   # Rhea as Firefox's new-tab page (restart Firefox)
+sudo ~/Documents/git/rhea/bin/firefox/install-newtab.sh --remove   # undo
+```
+The installer adds a marked block to Firefox's autoconfig script (`/usr/lib/firefox/config.js`, which fx-autoconfig already uses) and keeps a backup. Rhea counts as an "initial page", so the address bar stays empty and focused in a new tab.

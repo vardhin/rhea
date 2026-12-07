@@ -1,0 +1,15 @@
+[Unit]
+Description=Rhea — agent dashboard and shared memory (127.0.0.1:7477)
+After=default.target
+
+[Service]
+Type=simple
+Environment=PATH=%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/Documents/git/rhea/bin/rhea serve
+Restart=on-failure
+RestartSec=3
+# live event streams keep a graceful shutdown waiting; don't hang on stop
+TimeoutStopSec=4
+
+[Install]
+WantedBy=default.target

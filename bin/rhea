@@ -6,6 +6,7 @@
 #   rhea start      start the server only
 #   rhea stop       stop the server
 #   rhea restart    rebuild if needed and restart
+#   rhea service enable|disable   run at login (systemd user service)
 #   rhea status     is it running?
 #   rhea setup      link into ~/.local/bin, write agent instructions, enable Claude usage + memory hook
 set -euo pipefail
@@ -16,6 +17,9 @@ STATE="${RHEA_STATE_DIR:-$HOME/.local/state/rhea}"
 mkdir -p "$STATE"
 
 up() { curl -sf -m 1 "$URL/api/health" >/dev/null 2>&1; }
+# when the systemd user service is enabled, it owns the server process
+svc() { systemctl --user is-enabled -q rhea.service 2>/dev/null; }
+wait_up() { for _ in $(seq 1 60); do up && return 0; sleep 0.25; done; echo "rhea: server did not start (journalctl --user -u rhea / $STATE/server.log)" >&2; exit 1; }
 
 build_if_stale() {
   if [[ ! -f "$DIR/build/index.js" ]] || [[ -n "$(find "$DIR/src" "$DIR/vite.config.ts" -newer "$DIR/build/index.js" -print -quit)" ]]; then
@@ -27,6 +31,7 @@ build_if_stale() {
 start() {
   up && return 0
   build_if_stale
+  if svc; then systemctl --user start rhea.service; wait_up; return 0; fi
   # fully detached: own session, no inherited stdio (so callers' pipes/terminals aren't held open)
   (cd "$DIR" && HOST=127.0.0.1 PORT="$PORT" setsid -f node build </dev/null >"$STATE/server.log" 2>&1)
   for _ in $(seq 1 40); do up && return 0; sleep 0.25; done
@@ -58,6 +63,7 @@ case "${1:-open}" in
     fi
     curl -sf -H 'content-type: application/json' -d "$body" "$URL/api/show" >/dev/null && echo "shown: ${2}" ;;
   stop)
+    if svc && systemctl --user is-active -q rhea.service; then systemctl --user stop rhea.service; echo "rhea stopped (service; it starts again at next login)"; exit 0; fi
     # find the server by its listening port (pid files go stale)
     pids=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
     if [[ -n "$pids" ]]; then
@@ -68,7 +74,24 @@ case "${1:-open}" in
       echo "rhea stopped"
     else echo "rhea not running"; fi
     ;;
-  restart) "$0" stop; start; echo "rhea running at $URL" ;;
+  restart)
+    if svc; then build_if_stale; systemctl --user restart rhea.service; wait_up
+    else "$0" stop; start; fi
+    echo "rhea running at $URL" ;;
+  service)
+    unit="$HOME/.config/systemd/user/rhea.service"
+    case "${2:-}" in
+      enable)
+        mkdir -p "$(dirname "$unit")"; ln -sf "$DIR/bin/systemd/rhea.service" "$unit"
+        systemctl --user daemon-reload
+        up && ! systemctl --user is-active -q rhea.service && "$0" stop >/dev/null
+        build_if_stale; systemctl --user enable --now rhea.service; wait_up
+        echo "rhea service enabled: starts at login" ;;
+      disable)
+        systemctl --user disable --now rhea.service 2>/dev/null || true; rm -f "$unit"; systemctl --user daemon-reload
+        echo "rhea service disabled" ;;
+      *) systemctl --user status rhea.service --no-pager 2>&1 | head -5 ;;
+    esac ;;
   status) up && echo "rhea running at $URL" || echo "rhea not running" ;;
   setup)
     mkdir -p "$HOME/.local/bin"
@@ -79,6 +102,6 @@ case "${1:-open}" in
     # the session-start hook must never block or rebuild; everything else makes sure the server is up
     [[ "${1:-}" == "hook-context" ]] || start
     exec node "$DIR/bin/rhea-mem.mjs" "$@" ;;
-  -h|--help|help) sed -n "2,10p" "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help) sed -n "2,11p" "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "unknown command: $1 (try rhea help)" >&2; exit 2 ;;
 esac
