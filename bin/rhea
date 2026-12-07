@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# rhea — local dashboard for all your coding agents.
+#   rhea            start the server (if needed) and open the app window
+#   rhea show FILE  put a file (image/pdf/md/code) or URL on the preview pane
+#   rhea mem …      shared memory for all agents (rhea mem --help)
+#   rhea start      start the server only
+#   rhea stop       stop the server
+#   rhea restart    rebuild if needed and restart
+#   rhea status     is it running?
+#   rhea setup      link into ~/.local/bin, write agent instructions, enable Claude usage + memory hook
+set -euo pipefail
+DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+PORT="${RHEA_PORT:-7477}"
+URL="http://127.0.0.1:$PORT"
+STATE="${RHEA_STATE_DIR:-$HOME/.local/state/rhea}"
+mkdir -p "$STATE"
+
+up() { curl -sf -m 1 "$URL/api/health" >/dev/null 2>&1; }
+
+build_if_stale() {
+  if [[ ! -f "$DIR/build/index.js" ]] || [[ -n "$(find "$DIR/src" "$DIR/vite.config.ts" -newer "$DIR/build/index.js" -print -quit)" ]]; then
+    echo "rhea: building…" >&2
+    (cd "$DIR" && bun run build >"$STATE/build.log" 2>&1) || { echo "rhea: build failed, see $STATE/build.log" >&2; exit 1; }
+  fi
+}
+
+start() {
+  up && return 0
+  build_if_stale
+  # fully detached: own session, no inherited stdio (so callers' pipes/terminals aren't held open)
+  (cd "$DIR" && HOST=127.0.0.1 PORT="$PORT" setsid -f node build </dev/null >"$STATE/server.log" 2>&1)
+  for _ in $(seq 1 40); do up && return 0; sleep 0.25; done
+  echo "rhea: server did not start, see $STATE/server.log" >&2; exit 1
+}
+
+open_window() {
+  local b
+  for b in chromium google-chrome-stable google-chrome brave; do
+    if command -v "$b" >/dev/null; then
+      setsid -f "$b" --app="$URL" --class=rhea --user-data-dir="$STATE/browser" >/dev/null 2>&1
+      return
+    fi
+  done
+  setsid -f xdg-open "$URL" >/dev/null 2>&1
+}
+
+case "${1:-open}" in
+  open) start; open_window ;;
+  start) start; echo "rhea running at $URL" ;;
+  serve) build_if_stale; cd "$DIR" && HOST=127.0.0.1 PORT="$PORT" exec node build ;;
+  show)
+    [[ $# -ge 2 ]] || { echo "usage: rhea show <file|https-url> [label]" >&2; exit 2; }
+    start
+    if [[ "$2" =~ ^https?:// ]]; then body=$(jq -nc --arg u "$2" --arg l "${3:-}" '{url:$u,label:$l}')
+    else
+      p=$(readlink -f -- "$2") || { echo "rhea: no such file: $2" >&2; exit 1; }
+      body=$(jq -nc --arg p "$p" --arg l "${3:-}" --arg f "${RHEA_FROM:-$(basename "$PWD")}" '{path:$p,label:$l,from:$f}')
+    fi
+    curl -sf -H 'content-type: application/json' -d "$body" "$URL/api/show" >/dev/null && echo "shown: ${2}" ;;
+  stop)
+    # find the server by its listening port (pid files go stale)
+    pids=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
+    if [[ -n "$pids" ]]; then
+      kill $pids 2>/dev/null || true
+      # open live-streams keep a graceful shutdown waiting; force it after 3s
+      for _ in $(seq 1 12); do up || break; sleep 0.25; done
+      kill -9 $pids 2>/dev/null || true
+      echo "rhea stopped"
+    else echo "rhea not running"; fi
+    ;;
+  restart) "$0" stop; start; echo "rhea running at $URL" ;;
+  status) up && echo "rhea running at $URL" || echo "rhea not running" ;;
+  setup)
+    mkdir -p "$HOME/.local/bin"
+    ln -sf "$DIR/bin/rhea" "$HOME/.local/bin/rhea" && echo "linked ~/.local/bin/rhea"
+    node "$DIR/bin/rhea-setup.mjs" ;;
+  mem)
+    shift
+    # the session-start hook must never block or rebuild; everything else makes sure the server is up
+    [[ "${1:-}" == "hook-context" ]] || start
+    exec node "$DIR/bin/rhea-mem.mjs" "$@" ;;
+  -h|--help|help) sed -n "2,10p" "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "unknown command: $1 (try rhea help)" >&2; exit 2 ;;
+esac
