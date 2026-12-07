@@ -37,6 +37,9 @@
 			{ id: 'a:agents', group: 'Go to', label: 'Agents', run: tab('agents') },
 			{ id: 'a:files', group: 'Go to', label: 'Files', run: tab('files') },
 			{ id: 'a:memory', group: 'Go to', label: 'Memory', run: tab('memory') },
+			{ id: 'a:new', group: 'Go to', label: 'New agent…', run: () => (rhea.newAgentOpen = true) },
+			{ id: 'a:map', group: 'Go to', label: 'Agent map', run: () => (rhea.view = 'map') },
+			{ id: 'a:panels', group: 'Go to', label: 'Chat panels', run: () => (rhea.view = 'panels') },
 			{ id: 'a:preview', group: 'Go to', label: rhea.previewOpen ? 'Hide preview' : 'Show preview', run: () => (rhea.previewOpen = !rhea.previewOpen) },
 			{ id: 'a:closeall', group: 'Go to', label: 'Close all panels', run: () => [...rhea.open].forEach((k) => rhea.closePanel(k)) }
 		].filter((a) => match(a.label));

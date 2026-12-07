@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import AgentMap from '#lib/AgentMap.svelte';
 	import ChatPanel from '#lib/ChatPanel.svelte';
+	import NewAgent from '#lib/NewAgent.svelte';
 	import FilesPane from '#lib/FilesPane.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import MemoryPane from '#lib/MemoryPane.svelte';
@@ -35,7 +37,15 @@
 			e.preventDefault();
 			rhea.previewOpen = !rhea.previewOpen;
 			rhea.saveUi();
-		} else if (e.key === 'Escape' && rhea.maximized && !rhea.paletteOpen) rhea.maximized = null;
+		} else if (mod && e.altKey && e.key.toLowerCase() === 'm') {
+			e.preventDefault();
+			rhea.view = rhea.view === 'map' ? 'panels' : 'map';
+			rhea.saveUi();
+		} else if (mod && e.altKey && e.key.toLowerCase() === 'n') {
+			e.preventDefault();
+			rhea.newAgentOpen = true;
+		} else if (e.key === 'Escape' && rhea.newAgentOpen) rhea.newAgentOpen = false;
+		else if (e.key === 'Escape' && rhea.maximized && !rhea.paletteOpen) rhea.maximized = null;
 	}
 
 	const live = $derived(rhea.sessions.filter((s) => s.live).length);
@@ -62,6 +72,11 @@
 				{#if r.t === 'agents' && live}<b>{live}</b>{/if}
 			</button>
 		{/each}
+		<div class="sep"></div>
+		<button class:on={rhea.view === 'map'} onclick={() => { rhea.view = rhea.view === 'map' ? 'panels' : 'map'; rhea.saveUi(); }} title="Agent map  (Ctrl+Alt+M)">
+			<Icon name="map" size={19} />
+		</button>
+		<button onclick={() => (rhea.newAgentOpen = true)} title="New agent  (Ctrl+Alt+N)"><Icon name="plus" size={19} /></button>
 		<div class="grow"></div>
 		<button onclick={() => (rhea.paletteOpen = true)} title="Search  (Ctrl+K)"><Icon name="search" size={18} /></button>
 		<button class:on={rhea.previewOpen} onclick={() => { rhea.previewOpen = !rhea.previewOpen; rhea.saveUi(); }} title="Preview  (Ctrl+P)"><Icon name="preview" size={18} /></button>
@@ -83,6 +98,7 @@
 	</aside>
 
 	<main class="work">
+		{#if rhea.view === 'map'}<AgentMap />{:else}
 		<div class="grid" class:maxed={rhea.maximized} style:grid-template-columns="repeat({cols}, minmax(0, 1fr))">
 			{#each rhea.open as key (key)}
 				<ChatPanel {key} />
@@ -90,17 +106,20 @@
 				<div class="welcome">
 					<div class="ring"></div>
 					<h1>Nothing open</h1>
-					<p>Pick a session in <b>Agents</b> to watch it live.</p>
-					<p class="hint"><kbd>Ctrl K</kbd> search · <kbd>Ctrl 1–3</kbd> panes · <kbd>Ctrl P</kbd> preview · double-click a panel header to maximize</p>
+					<p>Pick a session in <b>Agents</b> to watch it live, or start one.</p>
+					<p><button class="start" onclick={() => (rhea.newAgentOpen = true)}>+ New agent</button></p>
+					<p class="hint"><kbd>Ctrl K</kbd> search · <kbd>Ctrl 1–3</kbd> panes · <kbd>Ctrl P</kbd> preview · <kbd>Ctrl Alt M</kbd> map · double-click a panel header to maximize</p>
 				</div>
 			{/each}
 		</div>
+		{/if}
 	</main>
 
 	{#if rhea.previewOpen}<div class="pv"><Preview /></div>{/if}
 </div>
 
 {#if rhea.paletteOpen}<Palette />{/if}
+{#if rhea.newAgentOpen}<NewAgent />{/if}
 
 <style>
 	.app {
@@ -109,7 +128,6 @@
 		grid-template-rows: 56px minmax(0, 1fr);
 		grid-template-areas: 'rail top top top' 'rail side work pv';
 		height: 100vh;
-		transition: grid-template-columns 0.18s ease;
 	}
 	.rail {
 		grid-area: rail;
@@ -182,6 +200,23 @@
 	}
 	.grow {
 		flex: 1;
+	}
+	.sep {
+		width: 24px;
+		height: 1px;
+		background: var(--line);
+		margin: 6px 0;
+	}
+	.start {
+		font: inherit;
+		font-size: 12.5px;
+		color: var(--fg);
+		background: color-mix(in srgb, var(--accent) 20%, var(--panel2));
+		border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+		border-radius: 9px;
+		padding: 7px 16px;
+		margin-top: 10px;
+		cursor: pointer;
 	}
 	.conn {
 		width: 7px;
@@ -260,9 +295,7 @@
 		min-height: 0;
 		min-width: 0;
 		padding: 10px;
-		background:
-			radial-gradient(1200px 500px at 30% -10%, color-mix(in srgb, var(--accent) 5%, transparent), transparent),
-			var(--bg);
+		background: var(--bg);
 	}
 	.grid {
 		height: 100%;

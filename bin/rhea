@@ -3,6 +3,7 @@
 #   rhea            start the server (if needed) and open the app window
 #   rhea show FILE  put a file (image/pdf/md/code) or URL on the preview pane
 #   rhea mem …      shared memory for all agents (rhea mem --help)
+#   rhea agent …    start / message / wait for agents — orchestration (rhea agent --help)
 #   rhea start      start the server only
 #   rhea stop       stop the server
 #   rhea restart    rebuild if needed and restart
@@ -97,11 +98,13 @@ case "${1:-open}" in
     mkdir -p "$HOME/.local/bin"
     ln -sf "$DIR/bin/rhea" "$HOME/.local/bin/rhea" && echo "linked ~/.local/bin/rhea"
     node "$DIR/bin/rhea-setup.mjs" ;;
+  agent|agents)
+    shift; start; exec node "$DIR/bin/rhea-agent.mjs" "$@" ;;
   mem)
     shift
     # the session-start hook must never block or rebuild; everything else makes sure the server is up
     [[ "${1:-}" == "hook-context" ]] || start
     exec node "$DIR/bin/rhea-mem.mjs" "$@" ;;
-  -h|--help|help) sed -n "2,11p" "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help) sed -n "2,12p" "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "unknown command: $1 (try rhea help)" >&2; exit 2 ;;
 esac

@@ -1,9 +1,7 @@
 <script lang="ts">
-	import { marked } from 'marked';
-	import DOMPurify from 'dompurify';
 	import Icon from './Icon.svelte';
 	import type { ChatEvent } from '#lib/types.ts';
-	import { AGENT_NAME, ago, rhea, shortPath } from '#lib/state.svelte.ts';
+	import { AGENT_NAME, ago, md, rhea, shortPath } from '#lib/state.svelte.ts';
 
 	let { key }: { key: string } = $props();
 
@@ -14,14 +12,48 @@
 	let showThinking = $state(false);
 	let showResults = $state(false);
 
-	const md = (t: string) => DOMPurify.sanitize(marked.parse(t, { async: false, breaks: true }) as string);
-	const visible = $derived(
+	let limit = $state(150);
+	const filtered = $derived(
 		events.filter((e) => (e.kind !== 'thinking' || showThinking) && (e.kind !== 'result' || showResults || e.images?.length || e.error))
 	);
+	// render only the tail of long transcripts (big DOMs are what make the page slow)
+	const visible = $derived(filtered.length > limit ? filtered.slice(-limit) : filtered);
+	const hidden = $derived(filtered.length - visible.length);
 	const time = (ts: string) => (ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 	const max = $derived(rhea.maximized === key);
 	// latest activity line for the header while the agent works
-	const lastTool = $derived([...events].reverse().find((e) => e.kind === 'tool'));
+	const lastTool = $derived.by(() => {
+		for (let i = events.length - 1; i >= 0; i--) if (events[i].kind === 'tool') return events[i];
+	});
+	const run = $derived(rhea.runFor(key));
+	const busy = $derived(run?.status === 'running');
+
+	// composer
+	let draft = $state('');
+	let sending = $state(false);
+	let sendErr = $state('');
+	async function send() {
+		const text = draft.trim();
+		if (!text || sending) return;
+		sending = true;
+		sendErr = '';
+		try {
+			await rhea.send(key, text);
+			draft = '';
+			stick = true;
+		} catch (e) {
+			sendErr = (e as Error).message;
+		} finally {
+			sending = false;
+		}
+	}
+	function composerKey(e: KeyboardEvent) {
+		if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+			e.preventDefault();
+			send();
+		}
+	}
+	const stopRun = () => run && fetch('/api/agent/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: run.id }) });
 
 	function onScroll() {
 		if (!body) return;
@@ -70,6 +102,9 @@
 	</header>
 
 	<div class="body" bind:this={body} onscroll={onScroll}>
+		{#if hidden > 0}
+			<button class="earlier" onclick={() => (limit += 300)}>Show {Math.min(hidden, 300)} earlier ({hidden} hidden)</button>
+		{/if}
 		{#each visible as e (e.id)}
 			<div class="ev {e.kind}" class:error={e.error}>
 				{#if e.kind === 'user'}
@@ -110,6 +145,31 @@
 	</div>
 	{#if !stick}
 		<button class="jump" onclick={() => body && (body.scrollTop = body.scrollHeight)}>↓ Latest</button>
+	{/if}
+
+	{#if !s?.parent}
+		<div class="composer" class:busy>
+			{#if busy || run?.queued || run?.status === 'error' || sendErr || (s?.live && !run)}
+				<div class="cstatus">
+					{#if busy}<span class="spin"></span> working{#if run?.queued} · {run.queued} queued{/if}
+						<button onclick={stopRun}>stop</button>
+					{:else if run?.status === 'error'}<span class="err">⚠ {run.lastError?.split('\n')[0] ?? 'error'}</span>
+					{:else if s?.live && !run}<span class="warn">Open in a terminal too: your message runs as a separate headless turn of this conversation.</span>
+					{/if}
+					{#if sendErr}<span class="err">{sendErr}</span>{/if}
+				</div>
+			{/if}
+			<div class="cin">
+				<textarea
+					bind:value={draft}
+					onkeydown={composerKey}
+					rows="1"
+					placeholder={busy ? 'Queue a message…' : `Message ${s ? AGENT_NAME[s.agent] : 'agent'}…  (Enter to send, Shift+Enter for newline)`}
+				></textarea>
+				<button class="send" onclick={send} disabled={!draft.trim() || sending} title="send"><Icon name="send" size={15} /></button>
+			</div>
+			{#if run}<div class="cmeta">mode: {run.mode}{run.parent ? ` · started by ${run.parent.split('@')[0].split(':')[0]}` : ''}</div>{/if}
+		</div>
 	{/if}
 </section>
 
@@ -163,14 +223,12 @@
 		border-radius: 50%;
 		background: #5fd0a0;
 		border: 2px solid var(--panel);
-		animation: pulse 1.8s infinite;
+		animation: blink 2s ease-in-out infinite;
+		will-change: opacity;
 	}
-	@keyframes pulse {
-		0% {
-			box-shadow: 0 0 0 0 rgba(95, 208, 160, 0.6);
-		}
-		70% {
-			box-shadow: 0 0 0 6px transparent;
+	@keyframes blink {
+		50% {
+			opacity: 0.35;
 		}
 	}
 	.meta {
@@ -240,6 +298,8 @@
 	}
 	.ev {
 		margin: 0 0 8px;
+		content-visibility: auto;
+		contain-intrinsic-size: auto 48px;
 	}
 	.ev.user {
 		margin: 18px 0 12px;
@@ -417,9 +477,110 @@
 		text-align: center;
 		margin-top: 40px;
 	}
+	.earlier {
+		display: block;
+		margin: 0 auto 12px;
+		font: inherit;
+		font-size: 11px;
+		color: var(--muted);
+		background: var(--panel2);
+		border: 1px solid var(--line);
+		border-radius: 99px;
+		padding: 3px 12px;
+		cursor: pointer;
+	}
+	.composer {
+		border-top: 1px solid var(--line);
+		padding: 8px 10px 8px;
+		background: var(--panel);
+	}
+	.cstatus {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 11px;
+		color: var(--muted);
+		margin-bottom: 6px;
+	}
+	.cstatus button {
+		font: inherit;
+		font-size: 10.5px;
+		color: var(--crit);
+		background: none;
+		border: 1px solid color-mix(in srgb, var(--crit) 40%, transparent);
+		border-radius: 5px;
+		padding: 0 6px;
+		cursor: pointer;
+		margin-left: auto;
+	}
+	.err {
+		color: var(--crit);
+	}
+	.warn {
+		color: var(--warn);
+	}
+	.spin {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		border: 2px solid var(--agent);
+		border-right-color: transparent;
+		animation: rot 0.8s linear infinite;
+	}
+	@keyframes rot {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+	.cin {
+		display: flex;
+		align-items: flex-end;
+		gap: 6px;
+		background: var(--bg);
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		padding: 5px 5px 5px 10px;
+	}
+	.cin:focus-within {
+		border-color: color-mix(in srgb, var(--agent) 55%, var(--line));
+	}
+	textarea {
+		flex: 1;
+		resize: none;
+		font: inherit;
+		font-size: 12.5px;
+		line-height: 1.45;
+		color: var(--fg);
+		background: none;
+		border: none;
+		outline: none;
+		max-height: 160px;
+		field-sizing: content;
+		padding: 3px 0;
+	}
+	.send {
+		display: grid;
+		place-items: center;
+		width: 28px;
+		height: 28px;
+		border-radius: 8px;
+		border: none;
+		color: var(--bg);
+		background: var(--agent);
+		cursor: pointer;
+	}
+	.send:disabled {
+		opacity: 0.3;
+		cursor: default;
+	}
+	.cmeta {
+		font-size: 10px;
+		color: var(--dim);
+		margin-top: 4px;
+	}
 	.jump {
 		position: absolute;
-		bottom: 12px;
+		bottom: 86px;
 		left: 50%;
 		transform: translateX(-50%);
 		font: inherit;

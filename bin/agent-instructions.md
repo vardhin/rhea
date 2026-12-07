@@ -30,5 +30,13 @@ Several coding agents (Claude Code, Codex, Antigravity, …) work on this laptop
 - Add an optional label: `rhea show fig.png "Ap error by lead day"`.
 - Use it whenever a picture or file says more than text, e.g. a plot you made, a generated image, a screenshot, or a figure in a paper. The user can also click images in your chat to view them.
 
+### Working with other agents: `rhea agent`
+You can hand work to another agent (Claude, Codex or Antigravity) and collect the result. Each one runs through its own official CLI in headless mode, and the user watches it live in Rhea.
+- `rhea agent ask -a codex -C /abs/dir "Task with all needed context"` starts an agent, waits, and prints its final reply.
+- `rhea agent spawn …` starts one without waiting. Then use `rhea agent wait <id>`, or `rhea agent send <id> "follow-up"`. `rhea agent list` shows all of them.
+- Modes: `-m plan` (read-only), `-m edit` (default: may edit files in its folder), `-m auto`.
+- Give a worker a complete, self-contained task. It doesn't see your conversation. Use `rhea mem` for shared context.
+- Review a worker's output before relying on it, and don't start agents the user didn't ask for. Each one uses the user's usage limits, shown in Rhea.
+
 ### Usage limits
 Rhea tracks each agent's 5-hour and weekly usage. The user sees it, so nothing is needed from you.

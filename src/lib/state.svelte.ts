@@ -1,4 +1,6 @@
-import type { AgentUsage, ChatEvent, SessionInfo, ShowItem, StreamMsg } from '#lib/types.ts';
+import { marked } from 'marked';
+import DOMPurify from 'dompurify';
+import type { AgentRun, AgentUsage, ChatEvent, SessionInfo, ShowItem, StreamMsg } from '#lib/types.ts';
 
 const LS = {
 	open: 'rhea.open',
@@ -6,21 +8,26 @@ const LS = {
 };
 
 export type Tab = 'agents' | 'files' | 'memory';
+export type View = 'panels' | 'map';
 /** A preview item; `text` is client-only inline markdown (e.g. a memory briefing). */
 export type PreviewItem = ShowItem & { text?: string };
 
 class RheaState {
-	sessions = $state<SessionInfo[]>([]);
-	usage = $state<AgentUsage[]>([]);
+	sessions = $state.raw<SessionInfo[]>([]);
+	runs = $state.raw<AgentRun[]>([]);
+	usage = $state.raw<AgentUsage[]>([]);
 	open = $state<string[]>([]);
-	events = $state<Record<string, ChatEvent[]>>({});
-	shows = $state<PreviewItem[]>([]);
+	/** per-session events; raw (not deeply proxied) and replaced immutably — keeps big transcripts cheap */
+	events = $state.raw<Record<string, ChatEvent[]>>({});
+	shows = $state.raw<PreviewItem[]>([]);
 	current = $state<PreviewItem | null>(null);
 	connected = $state(false);
 	now = $state(Date.now());
 
 	// ui
 	tab = $state<Tab>('agents');
+	view = $state<View>('panels');
+	newAgentOpen = $state(false);
 	sideOpen = $state(true);
 	previewOpen = $state(true);
 	previewWidth = $state(460);
@@ -32,6 +39,7 @@ class RheaState {
 		try {
 			const ui = JSON.parse(localStorage.getItem(LS.ui) ?? '{}');
 			if (ui.tab) this.tab = ui.tab;
+			if (ui.view) this.view = ui.view;
 			if (typeof ui.previewWidth === 'number') this.previewWidth = ui.previewWidth;
 			if (typeof ui.previewOpen === 'boolean') this.previewOpen = ui.previewOpen;
 			if (typeof ui.sideOpen === 'boolean') this.sideOpen = ui.sideOpen;
@@ -42,6 +50,7 @@ class RheaState {
 		this.sessions = r.sessions;
 		this.usage = r.usage;
 		this.shows = r.shows;
+		this.runs = r.runs ?? [];
 		this.current = r.shows.at(-1) ?? null;
 		const saved: string[] = JSON.parse(localStorage.getItem(LS.open) ?? 'null') ?? [];
 		const known = new Set(this.sessions.map((s) => s.key));
@@ -49,13 +58,13 @@ class RheaState {
 		if (!start.length) start.push(...this.sessions.filter((s) => s.live && !s.parent).slice(0, 4).map((s) => s.key));
 		for (const k of start) await this.openPanel(k);
 		this.connect();
-		setInterval(() => (this.now = Date.now()), 1000);
+		setInterval(() => (this.now = Date.now()), 15_000);
 	}
 
 	saveUi() {
 		localStorage.setItem(
 			LS.ui,
-			JSON.stringify({ tab: this.tab, previewWidth: this.previewWidth, previewOpen: this.previewOpen, sideOpen: this.sideOpen })
+			JSON.stringify({ tab: this.tab, view: this.view, previewWidth: this.previewWidth, previewOpen: this.previewOpen, sideOpen: this.sideOpen })
 		);
 	}
 
@@ -71,16 +80,26 @@ class RheaState {
 
 	handle(m: StreamMsg) {
 		switch (m.type) {
-			case 'sessions':
+			case 'sessions': {
 				this.sessions = m.sessions;
+				// panels opened before their transcript existed (just-spawned agents): load once it appears
+				for (const k of this.open) if (!this.events[k]?.length && m.sessions.some((s) => s.key === k && s.events)) this.loadEvents(k);
+				break;
+			}
+			case 'runs':
+				this.runs = m.runs;
 				break;
 			case 'usage':
 				this.usage = m.usage;
 				break;
 			case 'events':
-				if (this.events[m.key]) {
-					const seen = new Set(this.events[m.key].map((e) => e.id));
-					this.events[m.key].push(...m.events.filter((e) => !seen.has(e.id)));
+				{
+					const cur = this.events[m.key];
+					if (cur) {
+						const seen = new Set(cur.slice(-400).map((e) => e.id));
+						const add = m.events.filter((e) => !seen.has(e.id));
+						if (add.length) this.events = { ...this.events, [m.key]: [...cur, ...add] };
+					}
 				}
 				break;
 			case 'show':
@@ -96,15 +115,18 @@ class RheaState {
 	async openPanel(key: string) {
 		if (!this.open.includes(key)) this.open.push(key);
 		this.persist();
-		if (!this.events[key]) {
-			const r = await fetch(`/api/session?key=${encodeURIComponent(key)}`);
-			this.events[key] = r.ok ? (await r.json()).events : [];
-		}
+		if (!this.events[key]) await this.loadEvents(key);
+	}
+
+	async loadEvents(key: string) {
+		const r = await fetch(`/api/session?key=${encodeURIComponent(key)}`);
+		this.events = { ...this.events, [key]: r.ok ? (await r.json()).events : [] };
 	}
 
 	closePanel(key: string) {
 		this.open = this.open.filter((k) => k !== key);
-		delete this.events[key];
+		const { [key]: _drop, ...rest } = this.events;
+		this.events = rest;
 		if (this.maximized === key) this.maximized = null;
 		this.persist();
 	}
@@ -126,9 +148,7 @@ class RheaState {
 	pushPreview(item: PreviewItem) {
 		const same = (s: PreviewItem) =>
 			(item.path && s.path === item.path) || (item.src && s.src === item.src) || (item.noteId && s.noteId === item.noteId);
-		this.shows = this.shows.filter((s) => !same(s));
-		this.shows.push(item);
-		if (this.shows.length > 40) this.shows.shift();
+		this.shows = [...this.shows.filter((s) => !same(s)), item].slice(-40);
 		this.current = item;
 		this.previewOpen = true;
 	}
@@ -144,9 +164,46 @@ class RheaState {
 	openNote(id: string, title: string) {
 		this.preview({ noteId: id, label: title, from: 'memory' });
 	}
+
+	runFor(key: string) {
+		return this.runs.find((r) => r.key === key);
+	}
+
+	async send(target: string, text: string) {
+		const r = await fetch('/api/agent/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target, text }) });
+		if (!r.ok) throw new Error((await r.text()).replace(/<[^>]+>/g, '').trim().slice(0, 200));
+	}
+
+	async spawn(o: { agent: string; cwd: string; prompt: string; mode: string }) {
+		const r = await fetch('/api/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...o, parent: 'human@rhea' }) });
+		if (!r.ok) throw new Error((await r.text()).replace(/<[^>]+>/g, '').trim().slice(0, 200));
+		const run: AgentRun = await r.json();
+		this.view = 'panels';
+		// claude's key is known immediately; codex/agy report theirs on first output
+		const tryOpen = (n = 0) => {
+			const cur = this.runs.find((x) => x.id === run.id) ?? run;
+			if (cur.key) this.openPanel(cur.key);
+			else if (n < 40) setTimeout(() => tryOpen(n + 1), 750);
+		};
+		tryOpen();
+		return run;
+	}
 }
 
 export const rhea = new RheaState();
+
+/** Markdown → sanitized HTML, memoized (transcripts re-render the same text a lot). */
+const mdCache = new Map<string, string>();
+export function md(t: string, breaks = true): string {
+	const k = (breaks ? '1' : '0') + t;
+	let h = mdCache.get(k);
+	if (h === undefined) {
+		h = DOMPurify.sanitize(marked.parse(t, { async: false, breaks, gfm: true }) as string);
+		mdCache.set(k, h);
+		if (mdCache.size > 3000) mdCache.delete(mdCache.keys().next().value!);
+	}
+	return h;
+}
 
 export function ago(ms: number, now: number): string {
 	const s = Math.max(0, Math.round((now - ms) / 1000));

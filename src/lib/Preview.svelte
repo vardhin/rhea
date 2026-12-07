@@ -1,9 +1,7 @@
 <script lang="ts">
-	import { marked } from 'marked';
-	import DOMPurify from 'dompurify';
 	import hljs from 'highlight.js/lib/common';
 	import Icon from './Icon.svelte';
-	import { KIND_COLOR, ago, rhea, shortPath, type PreviewItem } from '#lib/state.svelte.ts';
+	import { KIND_COLOR, ago, md as mdc, rhea, shortPath, type PreviewItem } from '#lib/state.svelte.ts';
 	import type { MemNote } from '#lib/types.ts';
 
 	const IMG = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
@@ -28,7 +26,7 @@
 	let meta = $state('');
 	let zoom = $state(false);
 
-	const md = (t: string) => DOMPurify.sanitize(marked.parse(t, { async: false, breaks: false, gfm: true }) as string);
+	const md = (t: string) => mdc(t, false);
 
 	async function render(it: PreviewItem | null) {
 		view = null;

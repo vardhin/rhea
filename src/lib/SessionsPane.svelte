@@ -36,7 +36,7 @@
 
 <div class="pane">
 	<div class="head">
-		<h2>Agents</h2>
+		<h2>Agents <button class="newbtn" onclick={() => (rhea.newAgentOpen = true)} title="start an agent (Ctrl+Alt+N)">+ New</button></h2>
 		<input class="search" placeholder="Filter sessions…" bind:value={q} />
 		<div class="seg">
 			{#each ['all', 'claude', 'codex', 'antigravity'] as const as f (f)}
@@ -68,6 +68,19 @@
 </div>
 
 <style>
+	.newbtn {
+		margin-left: auto;
+		font: inherit;
+		font-size: 11px;
+		letter-spacing: 0;
+		text-transform: none;
+		color: var(--fg);
+		background: color-mix(in srgb, var(--accent) 18%, var(--panel2));
+		border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+		border-radius: 7px;
+		padding: 2px 10px;
+		cursor: pointer;
+	}
 	.seg {
 		display: flex;
 		gap: 2px;
@@ -158,14 +171,12 @@
 	}
 	.dot.live {
 		background: var(--agent);
-		animation: pulse 1.8s infinite;
+		animation: blink 2s ease-in-out infinite;
+		will-change: opacity;
 	}
-	@keyframes pulse {
-		0% {
-			box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent) 70%, transparent);
-		}
-		70% {
-			box-shadow: 0 0 0 6px transparent;
+	@keyframes blink {
+		50% {
+			opacity: 0.35;
 		}
 	}
 	.st {

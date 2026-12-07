@@ -7,12 +7,15 @@ A local dashboard for every coding agent on this laptop: Claude Code, Codex and 
 - **Files**: browse your home folder. Secrets (keys, `.env`, auth files, browser profiles) are hidden.
 - **Memory**: shared notes for every agent in `~/agent-memory/` (git-versioned markdown, one note per file), with search and project briefings.
 - **Preview**: images, PDFs, markdown, syntax-highlighted code and memory notes. Agents push items with `rhea show`.
-- **Ctrl+K** palette · **Ctrl+1/2/3** panes · **Ctrl+P** preview · double-click a panel header to maximise it.
+- **Talk to agents**: every chat panel has a message box. Messages run as a headless turn of that conversation through the agent's own CLI (`claude -p --resume`, `codex exec resume`, `agy -p --conversation`).
+- **New agent / orchestration**: start agents from the UI or with `rhea agent spawn|ask|send|wait|list|stop`. Any agent can orchestrate others, and the **agent map** shows who started whom.
+- **Ctrl+K** palette · **Ctrl+1/2/3** panes · **Ctrl+P** preview · **Ctrl+Alt+M** map · **Ctrl+Alt+N** new agent · double-click a panel header to maximise it.
 
 ```
 rhea              # start the server (builds if needed) and open the app window
 rhea show FILE    # put a file or URL on the preview pane (agents run this too)
 rhea mem --help   # shared memory: context, search, add, get, list, retire, projects
+rhea agent --help # start / message / wait for agents (orchestration)
 rhea start | stop | restart | status
 rhea setup        # link into ~/.local/bin, write agent instructions, enable Claude usage + memory hook
 ```

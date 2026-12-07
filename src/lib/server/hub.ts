@@ -6,6 +6,7 @@ import { codexRates, parseCodexLine, type CodexMeta } from './codex';
 import { HOME, STATE_DIR } from './util';
 import { agyUsage, readAgySteps, refreshAgyUsage, type AgyCursor } from './agy.ts';
 import { memory } from './memory.ts';
+import { runner } from './runner.ts';
 
 const RECENT_MS = Number(process.env.RHEA_RECENT_HOURS ?? 72) * 3600e3;
 const MAX_SESSIONS = Number(process.env.RHEA_MAX_SESSIONS ?? 80);
@@ -51,6 +52,7 @@ class Hub {
 			clearTimeout(memTimer);
 			memTimer = setTimeout(() => this.broadcast({ type: 'memory' }), 300);
 		});
+		runner.onChange(() => this.broadcast({ type: 'runs', runs: runner.list() }));
 		const agy = () => refreshAgyUsage(() => this.refreshUsage());
 		agy();
 		setInterval(agy, 180_000);

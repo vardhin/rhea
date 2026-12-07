@@ -65,7 +65,8 @@ export type StreamMsg =
 	| { type: 'events'; key: string; events: ChatEvent[] }
 	| { type: 'usage'; usage: AgentUsage[] }
 	| { type: 'show'; item: ShowItem }
-	| { type: 'memory' };
+	| { type: 'memory' }
+	| { type: 'runs'; runs: AgentRun[] };
 
 export type MemKind = 'status' | 'decision' | 'fact' | 'gotcha' | 'pointer' | 'preference' | 'todo' | 'log';
 
@@ -93,4 +94,26 @@ export interface FsEntry {
 	size: number;
 	mtime: number;
 	blocked?: boolean;
+}
+
+export type RunMode = 'plan' | 'edit' | 'auto';
+
+/** An agent conversation driven by Rhea (started by Rhea, or an existing session it sends messages to). */
+export interface AgentRun {
+	id: string;
+	agent: AgentKind;
+	cwd: string;
+	mode: RunMode;
+	label: string;
+	/** session key of the agent that started this one (orchestrator), if known */
+	parent?: string;
+	status: 'idle' | 'running' | 'error' | 'stopped';
+	turns: number;
+	queued?: number;
+	sessionId?: string;
+	key?: string;
+	attached?: boolean;
+	lastError?: string;
+	startedAt: number;
+	updatedAt: number;
 }
